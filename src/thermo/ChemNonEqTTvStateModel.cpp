@@ -1,3 +1,4 @@
+#include <cmath>
 /**
  * @file ChemNonEqTTvStateModel.h
  *
@@ -239,62 +240,167 @@ public:
   * @param p_rhoe - total and internal mass energy
   */
 
-    void solveEnergies(const double* const p_rhoi, const double* const p_rhoe)
+    void solveEnergies(
+        const double* const p_rhoi,
+        const double* const p_rhoe)
     {
-        // This line is required to have perfect numerical jacobians...
-        //m_T = m_Tv = 500.0;
+        // REV29D3B2:
+        // Independent TR and VE convergence criteria.
 
-        const double atol = 1.0e-10;
-        const double rtol = 1.0e-10;
-        const int    imax = 100;
+        const double atol_tr = 1.0e-10;
+        const double rtol_tr = 1.0e-10;
 
-        Map<const VectorXd> rhoi(p_rhoi, m_thermo.nSpecies());
+        const double atol_ve = 1.0e-12;
+        const double rtol_ve = 1.0e-10;
+
+        const int imax = 100;
+
+        Map<const VectorXd> rhoi(
+            p_rhoi, m_thermo.nSpecies());
+
         const double density = rhoi.sum();
 
-        static VectorXd yi; yi = rhoi / density;
-        const Vector2d emix = Map<const Vector2d>(p_rhoe) / density;
+        static VectorXd yi;
+        yi = rhoi / density;
 
-        static Matrix<double, Dynamic, Dynamic, RowMajor> ei;
-        static Matrix<double, Dynamic, Dynamic, RowMajor> ci;
+        const Vector2d emix =
+            Map<const Vector2d>(p_rhoe) / density;
+
+        static Matrix<
+            double, Dynamic, Dynamic, RowMajor> ei;
+
+        static Matrix<
+            double, Dynamic, Dynamic, RowMajor> ci;
+
         ei.resize(2, m_thermo.nSpecies());
         ci.resize(2, m_thermo.nSpecies());
 
-        getEnergiesMass(ei.data());
+        const double target_tr = emix[0] - emix[1];
+        const double target_ve = emix[1];
+
+        const double tol_tr =
+            atol_tr + rtol_tr * std::abs(target_tr);
+
+        const double tol_ve =
+            atol_ve + rtol_ve * std::abs(target_ve);
 
         Vector2d f, e, cv;
-        e = ei*yi;
+
+        getEnergiesMass(ei.data());
+
+        e = ei * yi;
         f = e - emix;
 
-        int i;
-        for (i = 0; (f.norm() > rtol*emix.norm() + atol) && (i < imax); ++i) {
-            // Update temperatures
+        auto converged = [&]() -> bool {
+
+            const double f_tr = f[0] - f[1];
+            const double f_ve = f[1];
+
+            return
+                std::isfinite(f_tr) &&
+                std::isfinite(f_ve) &&
+                std::isfinite(tol_tr) &&
+                std::isfinite(tol_ve) &&
+                std::abs(f_tr) <= tol_tr &&
+                std::abs(f_ve) <= tol_ve;
+        };
+
+        int i = 0;
+
+        const char* failure = "iteration limit";
+
+        while (!converged() && i < imax) {
+
             getCvsMass(ci.data());
-            cv = ci*yi;
+            cv = ci * yi;
 
-            m_Tv = std::max(m_Tv - f[1]/cv[1], 0.1*m_Tv);
-            m_T  = std::max(m_T + (f[1]-f[0])/cv[0], 0.1*m_T);
+            if (!std::isfinite(cv[0]) ||
+                !std::isfinite(cv[1]) ||
+                cv[0] <= 0.0 ||
+                cv[1] < 0.0) {
 
-            // Update function evaluation
+                failure = "invalid heat capacity";
+                break;
+            }
+
+            const double f_tr = f[0] - f[1];
+            const double f_ve = f[1];
+
+            double next_Tv = m_Tv;
+            double next_T  = m_T;
+
+            if (std::abs(f_ve) > tol_ve) {
+
+                if (cv[1] <= 0.0) {
+                    failure = "zero VE heat capacity";
+                    break;
+                }
+
+                next_Tv = std::max(
+                    m_Tv - f_ve / cv[1],
+                    0.1 * m_Tv);
+            }
+
+            if (std::abs(f_tr) > tol_tr) {
+
+                next_T = std::max(
+                    m_T - f_tr / cv[0],
+                    0.1 * m_T);
+            }
+
+            if (!std::isfinite(next_T) ||
+                !std::isfinite(next_Tv) ||
+                next_T <= 0.0 ||
+                next_Tv <= 0.0) {
+
+                failure = "invalid temperature update";
+                break;
+            }
+
+            if (next_T == m_T &&
+                next_Tv == m_Tv) {
+
+                failure = "temperature stagnation";
+                break;
+            }
+
+            m_T  = next_T;
+            m_Tv = next_Tv;
+
             getEnergiesMass(ei.data());
-            e = ei*yi;
+
+            e = ei * yi;
             f = e - emix;
+
+            ++i;
         }
 
-        if (i == imax) {
-                 const double tolerance = rtol * emix.norm() + atol;
+        if (!converged()) {
 
-                 std::cout
-                 << "Warning, didn't converge temperatures"
-                 << " | iterations = " << i
-                 << " | residual = " << f.norm()
-                 << " | tolerance = " << tolerance
-                 << " | T_h = " << m_T
-                 << " | T_ve = " << m_Tv
-                 << " | e_total = " << emix[0]
-                 << " | e_ve = " << emix[1]
-                 << std::endl;    }
+            const double f_tr = f[0] - f[1];
+            const double f_ve = f[1];
 
-} // Fine della funzione solveEnergies()
+            std::cout
+                << "Warning, didn't converge temperatures"
+                << " [REV29D3B2]"
+                << " | reason = " << failure
+                << " | iterations = " << i
+                << " | residual_tr = " << f_tr
+                << " | residual_ve = " << f_ve
+                << " | tolerance_tr = " << tol_tr
+                << " | tolerance_ve = " << tol_ve
+                << " | eta_tr = "
+                << std::abs(f_tr) / tol_tr
+                << " | eta_ve = "
+                << std::abs(f_ve) / tol_ve
+                << " | T_h = " << m_T
+                << " | T_ve = " << m_Tv
+                << " | e_total = " << emix[0]
+                << " | e_ve = " << emix[1]
+                << std::endl;
+        }
+
+    } // Fine della funzione solveEnergies()
 
 
 private:
