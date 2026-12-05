@@ -244,8 +244,8 @@ public:
         // This line is required to have perfect numerical jacobians...
         //m_T = m_Tv = 500.0;
 
-        const double atol = 1.0e-12;
-        const double rtol = 1.0e-12;
+        const double atol = 1.0e-10;
+        const double rtol = 1.0e-10;
         const int    imax = 100;
 
         Map<const VectorXd> rhoi(p_rhoi, m_thermo.nSpecies());
@@ -280,9 +280,21 @@ public:
             f = e - emix;
         }
 
-        if (i == imax)
-            std::cout << "Warning, didn't converge temperatures: f = " << f.norm() << std::endl;
-    }
+        if (i == imax) {
+                 const double tolerance = rtol * emix.norm() + atol;
+
+                 std::cout
+                 << "Warning, didn't converge temperatures"
+                 << " | iterations = " << i
+                 << " | residual = " << f.norm()
+                 << " | tolerance = " << tolerance
+                 << " | T_h = " << m_T
+                 << " | T_ve = " << m_Tv
+                 << " | e_total = " << emix[0]
+                 << " | e_ve = " << emix[1]
+                 << std::endl;    }
+
+} // Fine della funzione solveEnergies()
 
 
 private:

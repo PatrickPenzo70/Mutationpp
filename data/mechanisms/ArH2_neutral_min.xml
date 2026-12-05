@@ -1,0 +1,15 @@
+<mechanism name="ArH2_neutral_min">
+
+    <arrhenius_units A="mol,cm,s,K" E="cal,mol,K" />
+
+    <reaction formula="H2+M=H+H+M">
+        <arrhenius A="4.50E+18" n="-1.0" T="52500.0" />
+        <M>Ar:1.0, H2:1.0, H:1.0</M>
+    </reaction>
+
+    <reaction formula="H+H+M=H2+M">
+        <arrhenius A="1.00E+18" n="-1.0" T="0.0" />
+        <M>Ar:1.0, H2:1.0, H:1.0</M>
+    </reaction>
+
+</mechanism>
