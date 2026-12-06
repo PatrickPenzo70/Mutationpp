@@ -88,7 +88,7 @@ ParticleRRHO::ParticleRRHO(const IO::XmlElement& xml_element)
                     
                     // convert from 1/cm to K
                     m_electronic_energies.push_back(
-                        std::make_pair(degeneracy, temperature * 1.4387));
+                        std::make_pair(degeneracy, temperature * (100.0 * HP * C0 / KB)));
                 }
             }
         }
