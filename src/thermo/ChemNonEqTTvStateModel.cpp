@@ -248,7 +248,7 @@ public:
         // Independent TR and VE convergence criteria.
 
         const double atol_tr = 1.0e-10;
-        const double rtol_tr = 1.0e-10;
+        const double rtol_tr = 1.0e-11;
 
         const double atol_ve = 1.0e-12;
         const double rtol_ve = 1.0e-10;
